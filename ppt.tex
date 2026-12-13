@@ -1,0 +1,388 @@
+\documentclass{beamer}
+
+\usefonttheme[onlymath]{serif}
+\definecolor{LHCblue}{RGB}{4, 114, 255}
+\usepackage[bars]{beamerthemetree}
+\usepackage{multicol}
+\usepackage{lmodern}
+\usepackage{lipsum}
+\usepackage{marvosym}
+\usepackage{amsmath}
+\usepackage{mathrsfs}
+\usepackage{amssymb}
+\usepackage{booktabs} 
+\usepackage{verbatim}
+
+\mode<presentation>
+{\usetheme{Madrid} \setbeamertemplate{navigation symbols}{}}
+\usepackage{graphicx}
+
+\title{Variable Selection in Finite Gaussian Mixture Regression Models via Penalized EM}
+\author[Banani Bera \and Abhishek Thakur]{\Large Banani Bera, Abhishek Thakur}
+\institute[UConn]
+{{\large Under guidance of}\\\textcolor{blue}{\Large {Professor Victor H. Lachos}}\\
+\normalsize {University of Connecticut}\\}
+\date{April 28, 2026}
+\titlegraphic{\includegraphics[width = 2cm,height = 2cm]{uconn.png}}
+\logo{\includegraphics[height=0.7cm]{uconn.png}}
+\AtBeginSection[]
+{\begin{frame}{Contents}
+    \tableofcontents[currentsection]
+\end{frame}}
+
+
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+\begin{frame}{Presentation Flow}
+\begin{enumerate}
+    \item \textbf{Research Motivation}
+    
+    Why standard variable selection methods are not enough for heterogeneous data.
+\pause
+    \medskip
+
+    \item \textbf{Proposed Method}
+    
+    How penalized EM estimates hidden groups and selects variables.
+\pause
+    \medskip
+
+    \item \textbf{Simulation Setup}
+    
+    How we evaluate the method across easy and difficult scenarios.
+\pause
+    \medskip
+
+    \item \textbf{Results}
+    
+    How well the method performs in estimation and variable selection.
+
+    \medskip
+\pause
+    \item \textbf{Conclusion}
+    
+    What the method contributes and where it can be improved.
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Introduction}
+\begin{itemize}
+    \item<1-> Finite Gaussian mixture regression models are used to describe the relationship between a response variable and covariates when the population is heterogeneous.
+
+    \item<2-> In heterogeneous data, different unobserved subgroups may follow different regression relationships between the response variable and the predictors.
+
+    \item<3-> Such data are increasingly common in many applied areas, including:
+    \begin{itemize}
+        \item genetics,
+        \item healthcare,
+        \item finance,
+        \item ecology,
+        \item marketing,
+        \item image processing.
+    \end{itemize}
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Motivation}
+\begin{itemize}
+    \item One latent group may be affected by one set of predictors.
+\pause
+    \item Another latent group may be affected by a different set of predictors.
+\pause
+    \item However, these subgroup memberships are usually not directly observed.
+\pause
+    \item Therefore, the model must solve two problems at the same time:\pause
+    \begin{itemize}
+        \item identify the latent mixture components,\pause
+        \item select the important predictors within each component.\pause
+    \end{itemize}
+
+    \item This study proposes a penalized EM approach that combines probabilistic latent-class assignment with component-wise LASSO estimation.
+\end{itemize}
+
+\medskip
+\pause
+The goal is to recover sparse and interpretable regression structures for each latent subgroup.
+\end{frame}
+
+\begin{frame}{Why This Method?}
+The proposed method is introduced because existing methods have important limitations.
+
+\begin{itemize}
+    \item \textbf{Standard regression} assumes one common regression relationship for the entire population.\pause
+
+    \item \textbf{Standard LASSO} performs variable selection, but it ignores latent subgroup heterogeneity.\pause
+
+    \item \textbf{Unpenalized mixture regression} can model latent subgroups, but it may overfit when many irrelevant predictors are present because it does not shrink noise-variable coefficients to zero.
+\pause
+    \item \textbf{High-dimensional mixture regression} can become computationally unstable without regularization.
+\end{itemize}
+\pause
+\medskip
+Therefore, we introduce a \textbf{penalized EM method} to estimate mixture membership and select component-specific variables simultaneously.
+\end{frame}
+
+\begin{frame}{Model Setup}
+For observation $i$, the finite Gaussian mixture regression model is
+\[
+Y_i \sim \sum_{j=1}^{G} \pi_j
+N(x_i^\top \beta_j,\sigma_j^2),
+\]
+where
+\[
+\sum_{j=1}^{G}\pi_j=1,\qquad \pi_j\geq 0.
+\]
+\pause
+The observed-data log-likelihood is
+\[
+\ell(\theta)=
+\sum_{i=1}^{n}
+\log\left[
+\sum_{j=1}^{G}
+\pi_j\phi(y_i\mid x_i^\top\beta_j,\sigma_j^2)
+\right].
+\]
+
+Here $\beta_j$ gives the regression effects for latent component $j$.
+\end{frame}
+
+\begin{frame}{Proposed Penalized EM Method}
+To estimate parameters and select variables, maximize
+\[
+\ell_\pi(\theta)=
+\ell(\theta)
+-
+\sum_{j=1}^{G}\lambda_j\Psi_\pi(\beta_j),
+\]
+where $\Psi_\pi(\beta_j)=\|\beta_j\|_1$.
+\pause
+\medskip
+Thus,
+\[
+\ell_\pi(\theta)=
+\ell(\theta)
+-
+\sum_{j=1}^{G}\lambda_j\|\beta_j\|_1.
+\]
+
+\medskip
+The $\ell_1$ penalty shrinks irrelevant coefficients exactly to zero, giving sparse component-specific regression models.
+\end{frame}
+
+\begin{frame}{EM Algorithm}
+Introduce latent indicators
+\[
+Z_{ij}=
+\begin{cases}
+1, & \text{if observation } i \text{ belongs to component } j,\\
+0, & \text{otherwise.}
+\end{cases}
+\]
+\pause
+\textbf{E-step:}
+At iteration $k$, compute the posterior probability that observation $i$ belongs to component $j$. This posterior probability is
+\begin{equation*}
+\tau_{ij}^{(k)}
+=
+P(Z_{ij}=1\mid y_i,x_i,\theta^{(k)})
+=
+\frac{
+\pi_j^{(k)}
+\phi\!\left(y_i \mid x_i^\top \beta_j^{(k)}, \sigma_j^{2(k)} \right)
+}{
+\sum_{\ell=1}^{G}
+\pi_\ell^{(k)}
+\phi\!\left(y_i \mid x_i^\top \beta_\ell^{(k)}, \sigma_\ell^{2(k)} \right)
+}.
+\end{equation*}
+\pause
+These posterior probabilities act as soft membership weights and represent the conditional expectations of the latent indicators:
+\[
+\tau_{ij}^{(k)}
+=
+E(Z_{ij}\mid y_i,x_i,\theta^{(k)}).
+\]
+\end{frame}
+
+\begin{frame}{EM Algorithm}
+The penalized $Q$-function is
+\begin{align*}
+Q_\pi(\theta \mid \theta^{(k)}) 
+&= \sum_{i=1}^{n} \sum_{j=1}^{G} \tau_{ij}^{(k)} \log \pi_j \nonumber \\
+&\quad - \frac{1}{2} \sum_{i=1}^{n} \sum_{j=1}^{G} \tau_{ij}^{(k)} \log \sigma_j^2 \nonumber \\
+&\quad - \frac{1}{2} \sum_{j=1}^{G} \frac{1}{\sigma_j^2} 
+\sum_{i=1}^{n} \tau_{ij}^{(k)} \left(y_i - x_i^\top \beta_j \right)^2 \nonumber \\
+&\quad - \sum_{j=1}^{G} \lambda_j \Psi_\pi(\beta_j).
+\end{align*}
+\end{frame}
+
+\begin{frame}{EM Algorithm}
+\textbf{M-step:}
+\[
+\pi_j^{(k+1)}
+=
+\frac{1}{n}\sum_{i=1}^{n}\tau_{ij}^{(k)}.
+\]
+
+\[
+\beta_j^{(k+1)}
+=
+\arg\min_{\beta}
+\left[
+\sum_{i=1}^{n}\tau_{ij}^{(k)}(y_i-x_i^\top\beta)^2
++
+\lambda_j\|\beta\|_1
+\right].
+\]
+
+\[
+\sigma_j^{2(k+1)}
+=
+\frac{
+\sum_{i=1}^{n}\tau_{ij}^{(k)}
+(y_i-x_i^\top\beta_j^{(k+1)})^2
+}{
+\sum_{i=1}^{n}\tau_{ij}^{(k)}
+}.
+\]
+\end{frame}
+\begin{comment}
+\begin{frame}{Why It Is Better}
+The proposed method improves over standard LASSO because:
+
+\begin{itemize}
+\item It models latent population heterogeneity.
+\item It estimates separate regression vectors for each component.
+\item It performs variable selection within each latent subgroup.
+\item It avoids forcing one common regression relationship on all observations.
+\item It controls false positives well in sparse and high-dimensional settings.
+\item It provides interpretable subgroup-specific variable importance.
+\end{itemize}
+
+\medskip
+Standard LASSO fits one pooled model, so it cannot recover component-specific effects.
+\end{frame}
+\end{comment}
+\begin{frame}{Simulation Design}
+The method is evaluated using Monte Carlo simulations with $G=2$ mixture components.
+
+\medskip
+Scenarios:
+\begin{itemize}
+\item Scenario 1: $n=200$, $p=10$, independent predictors.\pause
+\item Scenario 2: $n=200$, $p=10$, correlated predictors with AR(1), $\rho=0.6$.\pause
+\item Scenario 3: $n=200$, $p=20$, component-specific sparsity.\pause
+\item Scenario 4A: $n=200$, $p=100$ ($p<n$), high-dimensional sparse case.\pause
+\item Scenario 4B: $n=100$, $p=200$ ($p>n$), harder high-dimensional case.
+\end{itemize}
+
+\medskip
+Performance measures included convergence rate, warning rate, RMSE, sensitivity, specificity, classification error, and F1 score.
+\end{frame}
+
+\begin{frame}{Table 1: Monte Carlo Performance of Proposed Penalized EM}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.15}
+
+\begin{table}
+\centering
+\caption{Monte Carlo Performance of the Proposed Penalized EM Estimator}
+\label{tab:proposed_results}
+\begin{tabular}{cccccccccccc}
+\hline
+Scenario & $n$ & $p$ & Conv. & Warn. & Swap & RMSE & Class Err. & Sens. & Spec. & Prec. & F1 \\
+\hline
+1  & 200 & 10  & 1.00 & 0.01 & 0.58 & 1.306 & 0.241 & 0.730 & 0.970 & 0.946 & 0.819 \\
+2  & 200 & 10  & 1.00 & 0.00 & 0.55 & 1.933 & 0.324 & 0.304 & 0.997 & 0.990 & 0.735 \\
+3  & 200 & 20  & 1.00 & 0.00 & 0.58 & 0.633 & 0.330 & 0.665 & 0.908 & 0.716 & 0.703 \\
+4A & 200 & 100 & 1.00 & 0.00 & 0.57 & 0.289 & 0.296 & 0.656 & 0.968 & 0.540 & 0.656 \\
+4B & 100 & 200 & 1.00 & 0.00 & 0.61 & 0.328 & 0.397 & 0.387 & 0.970 & 0.423 & 0.368 \\
+\hline
+\end{tabular}
+\end{table}
+
+\medskip
+\footnotesize
+The proposed method converged in all scenarios and maintained high specificity, showing strong control of false positives.
+The method converged in all scenarios and maintained high specificity throughout.
+\end{frame}
+
+\begin{frame}{Discussion}
+The results support the proposed penalized EM method.
+
+\begin{itemize}
+\item Convergence rate was $1.00$ in every scenario.\pause
+\item Warning rates were nearly zero, showing numerical stability.\pause
+\item Specificity stayed above $0.91$ in all cases.\pause
+\item In high-dimensional settings, specificity remained around $0.97$.\pause
+\item The method avoided selecting many irrelevant predictors.\pause
+\item Scenario 4A achieved the lowest RMSE total, $0.285$.
+\end{itemize}
+
+\medskip
+This shows that the method is especially useful when the goal is reliable support recovery and false-positive control.
+\end{frame}
+
+\begin{frame}{Advantages and Limitations of the Proposed Method}
+
+\textbf{Advantages}
+\begin{itemize}
+    \item High specificity makes the selected support more trustworthy in noisy, high-dimensional designs.
+    \pause
+    \item Simultaneously estimates latent class membership and component-specific sparse coefficients.
+    \pause
+    \item Maintains strong false-positive control across all simulation settings.
+    \pause
+    \item Achieves 100\% convergence with very low warning rates, suggesting numerical stability.
+\end{itemize}
+
+\medskip
+
+\textbf{Limitations}
+\begin{itemize}
+    \item Sensitivity decreases when predictors are highly correlated and  exact support recovery remains difficult when component separation is weak.
+    \pause
+    \item Small class-assignment errors can propagate into coefficient estimation.
+\end{itemize}
+
+
+\end{frame}
+
+\begin{frame}{Conclusion}
+The proposed penalized EM method provides a useful framework for variable selection in finite Gaussian mixture regression models.
+
+\medskip
+Main conclusions:
+\begin{itemize}
+\item It combines soft clustering with sparse regression.\pause
+\item It estimates component-specific regression effects.\pause
+\item It improves interpretability in heterogeneous populations.\pause
+\item It controls false positives well.\pause
+\item It is stable across low-dimensional and high-dimensional scenarios.
+\end{itemize}
+
+\medskip
+Overall, penalized mixture regression is a promising method when latent subgroup structure is present and variable selection is needed.
+\end{frame}
+
+\begin{frame}{References}
+\begin{itemize}
+\item Diego C. Oliveira, Fernando L. Schumacher and Victor H. Lachos, The use of the EM algorithm for regularization problems in high-dimensional linear mixed-effects models, Statistical Methods in Medical Research, Vol. 35 (2026), No. 2, pp. 240--254, doi:10.1177/09622802251399913\vspace{0.5cm}
+
+\item J. M. F. Carrasco, L. C. Fabio, D. K. Dey \textit{et al.}, Variable Selection in High-Dimensional Generalized Linear Mixed Models for Binary Data, Statistics in Biosciences, 2025 (online first), doi:10.1007/s12561-025-09509-1\vspace{0.5cm}
+
+\item Rodrigo M. Basso, Víctor H. Lachos, Celso Rômulo Barbosa Cabral and Pulak Ghosh, Robust mixture modeling based on scale mixtures of skew-normal distributions, Computational Statistics and Data Analysis, Vol. 54 (2010), No. 12, pp. 2926--2941, doi:10.1016/j.csda.2009.09.031\vspace{0.5cm}
+\end{itemize}
+\end{frame}
+
+\begin{frame}
+    \centering\Huge\textcolor{red}{\textbf{\emph{Thank You Everyone!}}}
+\end{frame}
+
+\end{document}

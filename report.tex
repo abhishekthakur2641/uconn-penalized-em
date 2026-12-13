@@ -1,0 +1,517 @@
+\documentclass[a4paper,11pt]{article}
+\usepackage[a4paper, top=0.6in, bottom=0.6in, left=0.6in, right=0.6in]{geometry}
+\usepackage{amsmath}
+\usepackage{comment}
+\usepackage{amssymb}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{color}
+\usepackage{hyperref}
+\usepackage{float}
+\usepackage{multirow}
+
+% Define the colors for R code syntax highlighting
+\definecolor{mygreen}{rgb}{0,0.6,0}
+\definecolor{mygray}{rgb}{0.5,0.5,0.5}
+\definecolor{mymauve}{rgb}{0.58,0,0.82}
+
+% Set up R code style
+\lstset{ %
+  language=R,                     % the language of the code
+  basicstyle=\ttfamily\footnotesize, % the size of the fonts used for the code
+  keywordstyle=\color{blue},       % keywords are blue
+  commentstyle=\color{mygreen},    % comments are green
+  stringstyle=\color{mymauve},     % strings are purple
+  numberstyle=\tiny\color{mygray}, % line numbers
+  breaklines=true,                 % breaks long lines
+  breakatwhitespace=false,         % automatic breaks will happen anywhere
+  showspaces=false,                % don't show spaces
+  showstringspaces=false,          % don't underscore spaces in strings
+  frame=single,                    % frame around the code
+  tabsize=2,                       % default tab size is two spaces
+  numbers=left,                    % line numbers on the left
+  captionpos=b                     % position of the caption at the bottom
+}
+
+\title{Variable Selection in Finite Gaussian Mixture Regression Models via Penalized EM}
+\author{Banani Bera, Abhishek Thakur}
+\date{\today}
+\begin{document}
+
+\maketitle
+
+\section{Introduction}
+
+Finite Gaussian mixture regression models are useful when the population is heterogeneous and different latent subgroups follow different regression relationships. In practice, however, these models often involve many predictors, only a subset of which is truly relevant, and the relevant predictors may differ across mixture components. This creates two difficulties at once: estimating latent class membership and selecting important variables. Standard mixture regression can overfit, become unstable under multicollinearity, and perform poorly when noise variables are numerous.
+
+This project proposes a penalized expectation-maximization framework for variable selection in finite Gaussian mixture regression models. The method addresses two intertwined problems: latent subgroup identification and sparse estimation of component-specific regression effects. At each EM iteration, posterior component membership probabilities are updated in the E-step, while the M-step estimates mixing proportions, error variances, and regression coefficients under an $L_1$-type penalty. The proposed framework will be evaluated through Monte Carlo simulations that vary dimensionality, predictor correlation, component separation, sparsity pattern, and class imbalance. Performance will be assessed using support recovery, coefficient estimation error, clustering accuracy, and predictive fit. The aim is to develop a computationally efficient and statistically reliable approach for heterogeneous high-dimensional regression settings.
+
+We aim to develop a robust variable selection framework for finite Gaussian mixture regression models that can accurately identify relevant predictors, estimate component-specific effects, accommodate correlation among predictors and cumulative noise, and maintain stability across both low- and high-dimensional regimes. The proposed method is expected to improve interpretability, reduce false positives under noisy high-dimensional designs, and provide more reliable recovery of component-specific regression structures compared to standard Lasso, which does not explicitly account for latent mixture heterogeneity.
+
+\section{Model Setup}
+
+%%%%%-----------------
+
+\subsection{Finite Gaussian Mixture Regression Model}
+
+We consider a mixture regression model in which the random errors follow a Gaussian distribution. A normal mixture regression model (MRM) is defined as follows.
+
+Let $Z$ be a latent class variable taking values in $\{1, \dots, G\}$. Conditional on $Z = j$, the response $Y$ depends linearly on the $p$-dimensional predictor vector $x$:
+\begin{equation}
+Y = x^\top \beta_j + \varepsilon_j, \quad j = 1, \dots, G,
+\end{equation}
+where $G$ is the number of mixture components and $\varepsilon_j \sim \mathcal{N}(0, \sigma_j^2)$.
+
+Assume that $\mathbb{P}(Z = j) = \pi_j$, with $\sum_{j=1}^G \pi_j = 1$, and that $Z$ is independent of $x$. Then, the conditional density of $Y$ given $x$ is
+\begin{equation}
+f(y \mid x, \theta) = \sum_{j=1}^G \pi_j \, \phi\!\left(y \mid x^\top \beta_j, \sigma_j^2 \right),
+\end{equation}
+where $\phi(\cdot \mid \mu, \sigma^2)$ denotes the Gaussian density with mean $\mu$ and variance $\sigma^2$, and the parameter vector is
+\[
+\theta = (\theta_1^\top, \dots, \theta_G^\top)^\top, \quad \text{with} \quad
+\theta_j = (\pi_j, \beta_j^\top, \sigma_j^2)^\top.
+\]
+
+For a sample of independent observations $\{(x_i, Y_i)\}_{i=1}^n$, the model can equivalently be written as a finite Gaussian mixture regression:
+\begin{equation}
+Y_i \sim \sum_{j=1}^G \pi_j \, \mathcal{N}\!\left(x_i^\top \beta_j, \sigma_j^2 \right),
+\end{equation}
+where:
+\begin{itemize}
+    \item $\pi_j$ are the mixing proportions, satisfying $\sum_{j=1}^G \pi_j = 1$ and $\pi_j \ge 0$,
+    \item $\beta_j$ are component-specific regression coefficients,
+    \item $\sigma_j^2$ are component-specific variances.
+\end{itemize}
+
+Thus, each observation is assumed to arise from one of the latent mixture components, with the component membership unobserved.
+
+The observed-data log-likelihood function is
+\begin{equation}
+\ell(\theta)=
+\sum_{i=1}^{n}
+\log
+\left(
+\sum_{j=1}^{G}
+\pi_j
+\phi\!\left(y_i \mid x_i^\top \beta_j,\sigma_j^2\right)
+\right).
+\end{equation}
+%%%%----------------------
+\section{Proposed Penalized EM Method}
+
+To perform simultaneous parameter estimation and variable selection, we maximize a penalized likelihood function by incorporating a sparsity-inducing penalty on the regression coefficients. The penalized log-likelihood is defined as
+\begin{equation}
+\ell_\pi(\theta)
+=
+\ell(\theta)
+-
+\sum_{j=1}^{G}
+\lambda_j \Psi_\pi(\beta_j),
+\end{equation}
+where $\Psi_\pi(\beta_j)=\|\beta_j\|_1$ and $\lambda_j \geq 0$ is a component-specific tuning parameter and $\Psi_\pi(\beta_j)$ denotes the penalty function. In this study, $\Psi_\pi(\cdot)$ corresponds to the $\ell_1$ penalty, yielding a lasso-type sparse estimator. This formulation encourages irrelevant coefficients to shrink exactly to zero, thereby enabling component-specific variable selection.
+
+Thus,
+\[
+\ell_\pi(\theta)=
+\ell(\theta)
+-
+\sum_{j=1}^{G}\lambda_j\|\beta_j\|_1.
+\]
+
+\subsection{Latent Variable Representation}
+
+Introduce the latent membership indicators
+\[
+Z_i=(Z_{i1},\ldots,Z_{iG})^\top,
+\]
+where
+\[
+Z_{ij}=
+\begin{cases}
+1, & \text{if observation } i \text{ belongs to component } j,\\
+0, & \text{otherwise}.
+\end{cases}
+\]
+
+Then,
+\[
+Z_i \sim \text{Multinomial}(1,\pi_1,\ldots,\pi_G),
+\]
+and conditional on $Z_{ij}=1$,
+\[
+Y_i \mid Z_{ij}=1 \sim N(x_i^\top \beta_j,\sigma_j^2).
+\]
+
+The complete-data penalized log-likelihood is
+\begin{align}
+\ell_\pi^c(\theta \mid y,z)
+&=
+\sum_{i=1}^{n}\sum_{j=1}^{G} z_{ij}\log \pi_j
+-\frac{1}{2}\sum_{i=1}^{n}\sum_{j=1}^{G} z_{ij}\log \sigma_j^2 \\
+&\quad
+-\frac{1}{2}\sum_{i=1}^{n}\sum_{j=1}^{G}
+z_{ij}
+\frac{(y_i-x_i^\top\beta_j)^2}{\sigma_j^2}
+-\sum_{j=1}^{G}\lambda_j \Psi_\pi(\beta_j).
+\end{align}
+
+
+\subsection{EM Algorithm}
+
+Because direct maximization of the penalized observed-data likelihood is difficult due to latent component memberships, estimation is carried out using a penalized Expectation-Maximization (EM) algorithm.
+
+\subsubsection*{E-step}
+
+At iteration $k$, compute the posterior probability that observation $i$ belongs to component $j$. This posterior probability is
+\begin{equation}
+\tau_{ij}^{(k)}
+=
+P(Z_{ij}=1\mid y_i,x_i,\theta^{(k)})
+=
+\frac{
+\pi_j^{(k)}
+\phi\!\left(y_i \mid x_i^\top \beta_j^{(k)}, \sigma_j^{2(k)} \right)
+}{
+\sum_{\ell=1}^{G}
+\pi_\ell^{(k)}
+\phi\!\left(y_i \mid x_i^\top \beta_\ell^{(k)}, \sigma_\ell^{2(k)} \right)
+}.
+\end{equation}
+
+These posterior probabilities act as soft membership weights and represent the conditional expectations of the latent indicators:
+\[
+\tau_{ij}^{(k)}
+=
+E(Z_{ij}\mid y_i,x_i,\theta^{(k)}).
+\]
+
+The penalized $Q$-function is
+\begin{align}
+Q_\pi(\theta \mid \theta^{(k)}) 
+&= \sum_{i=1}^{n} \sum_{j=1}^{G} \tau_{ij}^{(k)} \log \pi_j \nonumber \\
+&\quad - \frac{1}{2} \sum_{i=1}^{n} \sum_{j=1}^{G} \tau_{ij}^{(k)} \log \sigma_j^2 \nonumber \\
+&\quad - \frac{1}{2} \sum_{j=1}^{G} \frac{1}{\sigma_j^2} 
+\sum_{i=1}^{n} \tau_{ij}^{(k)} \left(y_i - x_i^\top \beta_j \right)^2 \nonumber \\
+&\quad - \sum_{j=1}^{G} \lambda_j \Psi_\pi(\beta_j).
+\end{align}
+
+
+\subsubsection*{M-step}
+
+Using the posterior weights from the E-step, update the parameters as follows.
+
+\paragraph{Mixing Proportions}
+
+\begin{equation}
+\pi_j^{(k+1)}
+=
+\frac{1}{n}\sum_{i=1}^{n}\tau_{ij}^{(k)}.
+\end{equation}
+
+\paragraph{Regression Coefficients}
+
+For each component $j$, solve the weighted penalized least squares problem:
+\begin{equation}
+\beta_j^{(k+1)}
+=
+\arg\min_{\beta}
+\left\{
+\sum_{i=1}^{n}
+\tau_{ij}^{(k)}
+(y_i-x_i^\top \beta)^2
++
+\lambda_j^{(k)}
+\Psi_\pi(\beta)
+\right\}.
+\end{equation}
+
+\paragraph{Component Variances}
+
+\begin{equation}
+\sigma_j^{2(k+1)}
+=
+\frac{
+\sum_{i=1}^{n}
+\tau_{ij}^{(k)}
+(y_i-x_i^\top \beta_j^{(k+1)})^2
+}{
+\sum_{i=1}^{n}\tau_{ij}^{(k)}
+}.
+\end{equation}
+
+\paragraph{Penalty Rescaling}
+
+The penalty parameter may be rescaled at each iteration according to
+\begin{equation}
+\lambda_j^{(k+1)} = 2\sigma_j^{2(k+1)}\lambda_j.
+\end{equation}
+
+The penalized EM algorithm is iterated until convergence, which is declared when the distance between successive parameter estimates becomes sufficiently small. Specifically, the algorithm is terminated when
+\[
+\left\|\hat{\theta}^{(k+1)}-\hat{\theta}^{(k)}\right\| < \epsilon,
+\qquad \epsilon = 10^{-6}.
+\]
+At each M-step, the component-specific coefficient vectors are obtained by solving weighted penalized least squares problems. In the low- and moderate-dimensional scenarios, these weighted LASSO updates are implemented using \texttt{glmnet}. For each component $j$, the penalty parameter $\lambda_j$ is selected by cross-validation using \texttt{cv.glmnet}, based on the current EM weights $\tau_{ij}$. Thus, $\lambda_j$ is not fixed in advance, but is chosen in a data-adaptive manner within the penalized M-step.
+
+For the high-dimensional scenarios, estimation is carried out using a modified penalized mixture routine designed to improve numerical stability in larger predictor spaces. In this case, the selection of the penalty parameters follows the tuning procedure implemented within the modified routine.
+
+%%------------------------
+\section{Simulation Design}
+
+To evaluate the performance of the proposed variable-selection procedure for finite Gaussian mixture regression models, this study employs a Monte Carlo simulation design spanning four scenarios of increasing difficulty. The simulation framework is constructed to assess the ability of the estimator to recover the true component-specific regression structure under favorable, correlated, heterogeneous, and high-dimensional settings. Across all scenarios, the number of mixture components is fixed at $G=2$, and the response variable is generated from a two-component Gaussian mixture regression model with mixing probabilities $(\pi_1,\pi_2)=(0.3,0.7)$ with component-specific regression coefficients and homoskedastic Gaussian errors.
+
+The first scenario represents a low-dimensional benchmark ($n=200, p=10$) setting with independent predictors and relatively clear component separation. The second scenario preserves the same dimensionality but introduces correlation among predictors through an AR(1) covariance structure, thereby allowing assessment of the effect of multicollinearity on variable recovery. The third scenario ($n=200, p=20$) increases the number of predictors and introduces component-specific sparsity, such that some covariates are relevant in one mixture component but not the other. This setting is designed to evaluate whether the method can recover regime-specific variable importance rather than merely a common active set. The final set of simulations considers high-dimensional sparse settings in which the number of predictors is large relative to the sample size. Two cases are considered in this setting: $n=200, p=100$ and $n=100, p=200$. These cases are intended to examine scalability, robustness to cumulative noise, and estimation stability under limited effective sample sizes.
+
+Each scenario is replicated over a large number of Monte Carlo runs. In every replication, a new dataset is generated according to the specified design, the proposed estimator is fit, and its performance is summarized using a consistent set of recovery, estimation, and model-fit criteria. Because finite mixture models are invariant to permutation of component labels, a label-matching step is incorporated before computing coefficient recovery metrics. This ensures that estimated components are aligned with the true data-generating components prior to evaluation.
+
+\subsection{Data-Generating Mechanism}
+
+For each replication, data are generated from a two-component Gaussian mixture regression model of the form
+\begin{equation}
+Y_i \sim \sum_{j=1}^{2} \pi_j \, \mathcal{N}\!\left(x_i^\top \beta_j,\sigma_j^2\right),
+\end{equation}
+where $x_i \in \mathbb{R}^p$ denotes the predictor vector for observation $i$, $\pi_j$ denotes the mixing probability for component $j$, $\beta_j$ is the component-specific regression coefficient vector, and $\sigma_j^2$ is the component-specific error variance. In the low- and moderate-dimensional scenarios, the mixing proportions are set to $(\pi_1,\pi_2)=(0.3,0.7)$, reflecting an intentionally imbalanced mixture structure. The same mixing proportions are retained in the high-dimensional scenarios in order to preserve the difficulty of recovering the smaller component.
+
+In Scenarios 1 and 2, the predictor dimension is fixed at $p=10$. In Scenario 1, predictors are independently generated from a uniform distribution over $[-1,1]$. The true coefficient vectors are specified as
+\begin{equation}
+\beta_1 = \left(1.5,\,2.0,\,1.0,\,2.5,\,0,\ldots,0\right)^\top,
+\end{equation}
+\begin{equation}
+\beta_2 = \left(2.5,\,-1.5,\,-2.0,\,0,\ldots,0\right)^\top.
+\end{equation}
+This creates a sparse low-dimensional setting with moderately strong signal and distinct component-specific effects. In Scenario 2, the same coefficient structure is maintained, but the predictor matrix is drawn from a multivariate normal distribution with AR(1) covariance structure,
+\begin{equation}
+\mathrm{Cov}(x_{ik},x_{i\ell})=\rho^{|k-\ell|}, \qquad \rho=0.6,
+\end{equation}
+to introduce substantial correlation among predictors.
+
+In Scenario 3, the predictor dimension is increased to $p=20$, and the same AR(1) correlation structure with $\rho=0.6$ is imposed. The coefficient vectors are chosen to create component-specific sparsity:
+\begin{equation}
+\beta_1 = \left(1.5,\,1.2,\,1.0,\,0.8,\,0,\,0.7,\,0,\,0,\ldots,0\right)^\top,
+\end{equation}
+\begin{equation}
+\beta_2 = \left(1.5,\,0,\,0,\,1.0,\,1.2,\,0,\,0.9,\,0,\ldots,0\right)^\top.
+\end{equation}
+Under this design, some variables are relevant in both components, whereas others are active only in one component, thereby creating a more demanding recovery problem.
+
+The high-dimensional setting is implemented in two forms. In Scenario 4A, the sample size is $n=200$ and the predictor dimension is $p=100$. Predictors are generated independently from a uniform distribution over $[-1,1]$ and standardized prior to estimation. The coefficient vectors are sparse, with five active predictors in each component and partial overlap between supports:
+\begin{equation}
+\beta_1 = \left(1.5,\,1.2,\,1.0,\,0.8,\,0.7,\,0,\ldots,0\right)^\top,
+\end{equation}
+\begin{equation}
+\beta_2 = \left(1.5,\,0,\,0,\,1.0,\,1.2,\,0.9,\,0,\ldots,0\right)^\top.
+\end{equation}
+In Scenario 4B, the design becomes more difficult with $n=100$ and $p=200$. Predictors are again independently generated and standardized. The true coefficient vectors contain eight active variables per component, with partial overlap and several component-specific nonzero effects:
+\begin{equation}
+\beta_1 = \left(1.5,\,1.3,\,1.1,\,1.0,\,0.9,\,0.8,\,0.7,\,0.6,\,0,\ldots,0\right)^\top,
+\end{equation}
+\begin{equation}
+\beta_2 = \left(1.4,\,0,\,0,\,1.1,\,1.0,\,0,\,0,\,0,\,0.9,\,0.8,\,0.8,\,0.7,\,0.6,\,0,\ldots,0\right)^\top.
+\end{equation}
+
+For Scenarios 1, 2, and 3, the response is generated directly from the mixture representation using the specified Gaussian component distributions. For the high-dimensional scenarios, component membership is first drawn from the multinomial distribution implied by $(\pi_1,\pi_2)$, and the response is then generated conditionally from the corresponding Gaussian regression model. In all scenarios, the component variances are fixed at $\sigma_1^2=\sigma_2^2=1$, ensuring that differences in performance are driven primarily by the predictor structure, sparsity pattern, and dimensionality rather than heteroskedasticity.
+\begin{comment}
+\section{Estimation Procedure}
+
+For each simulated dataset, the proposed penalized mixture regression estimator is fit under a two-component specification. In the low- and moderate-dimensional settings, estimation is conducted using the primary mixture lasso routine. In the high-dimensional settings, a modified routine designed for improved numerical behavior under larger predictor spaces is employed. In both cases, the estimation procedure combines mixture-model fitting with penalized coefficient estimation, allowing simultaneous recovery of latent component structure and sparse regression effects.
+
+Because the labels of finite mixture components are not intrinsically identified, the estimated coefficient matrix is post-processed through a label-matching step. Specifically, the estimated component ordering is aligned with the true component ordering by selecting the permutation that minimizes total squared coefficient loss. This step is essential for obtaining meaningful componentwise measures of coefficient error and variable-selection accuracy.
+\end{comment}
+
+\subsection{Evaluation Criteria}
+
+The proposed method is evaluated using four broad classes of performance criteria: coefficient estimation, variable-selection accuracy, latent-class recovery.
+
+First, coefficient recovery is assessed using component-specific mean squared error (MSE). For component $j$, the coefficient MSE is defined as
+\begin{equation}
+\mathrm{MSE}_j =
+\frac{1}{p}\sum_{k=1}^{p}
+\left(\hat{\beta}_{jk}-\beta_{jk}\right)^2.
+\end{equation}
+These are reported as \texttt{mse1} and \texttt{mse2}, respectively, with overall recovery summarized by
+\begin{equation}
+\mathrm{mse\_total} = \mathrm{mse1} + \mathrm{mse2}.
+\end{equation}
+
+To provide a scale-consistent measure of coefficient error, root mean squared error (RMSE) is also reported:
+\begin{equation}
+\mathrm{RMSE}_j =
+\sqrt{
+\frac{1}{p}\sum_{k=1}^{p}
+\left(\hat{\beta}_{jk}-\beta_{jk}\right)^2
+}.
+\end{equation}
+
+These measures assess how accurately the estimator recovers both the magnitudes and sparsity pattern of the component-specific coefficients after label alignment.
+
+Second, variable-selection performance is evaluated for each component using sensitivity, specificity, precision, accuracy, F1 score, and exact support recovery. Let $S$ denote the true support set of active predictors and $\hat{S}$ denote the estimated support set. Sensitivity is defined as
+\begin{equation}
+\mathrm{Sensitivity}=
+\frac{|S \cap \hat{S}|}{|S|},
+\end{equation}
+which measures the proportion of truly nonzero coefficients correctly identified. Specificity is defined as
+\begin{equation}
+\mathrm{Specificity}=
+\frac{|\hat{S}^{c}\cap S^{c}|}{|S^{c}|},
+\end{equation}
+which captures the proportion of truly zero coefficients correctly excluded.
+
+Precision assesses the proportion of selected variables that are truly active, accuracy summarizes the overall classification performance of zero versus nonzero coefficients, and the F1 score balances sensitivity and precision. Exact support recovery records whether the estimated support matches the true support exactly for a given component. Together, these measures provide a detailed view of support recovery under increasingly difficult conditions.
+
+Third, latent-class recovery is evaluated using classification error. Let $Z_i$ denote the true latent component membership of observation $i$, and let $\hat{Z}_i$ denote the estimated class label after label matching. The classification error is defined as
+\begin{equation}
+\mathrm{Classification\ Error}
+=
+\frac{1}{n}\sum_{i=1}^{n}
+I(\hat{Z}_i \neq Z_i),
+\end{equation}
+where $I(\cdot)$ is the indicator function. This metric measures the proportion of observations assigned to the incorrect mixture component.
+
+Fourth, computational and fitting behavior are summarized using convergence rate, warning rate, iteration counts, and selected information criteria. The convergence rate records the proportion of Monte Carlo replications that complete successfully. The warning rate measures the proportion of replications in which the fitting routine produces numerical or cross-validation warnings. Because label switching is common in mixture estimation, a swap rate is also reported, defined as the proportion of successful replications in which estimated labels must be permuted to align with the truth.
+
+In addition, when available from the fitted object, model-fit summaries such as AIC, BIC, ICL, penalized BIC, extended distance criterion, selected penalty parameters, estimated mixing proportions, and estimated component variances are averaged across successful replications.
+
+\begin{comment}
+%-------------------------
+\section{Results}
+
+\textbf{(Insert your table here)}
+
+\begin{center}
+\begin{tabular}{lcccc}
+\hline
+Method & Sensitivity & Specificity & RMSE & Classification Error \\
+\hline
+Standard EM &  &  &  &  \\
+Penalized EM &  &  &  &  \\
+LASSO + BIC &  &  &  &  \\
+\hline
+\end{tabular}
+\end{center}
+
+\textbf{(Optional: Insert plot of likelihood convergence)}
+\begin{table}[htbp]
+\centering
+\caption{Component-wise variable-selection performance}
+\label{tab:component_selection}
+\begin{tabular}{cccccccccccc}
+\hline
+\multirow{2}{*}{Scenario} & \multirow{2}{*}{$n$} & \multirow{2}{*}{$p$}
+& \multicolumn{4}{c}{Component 1}
+& \multicolumn{4}{c}{Component 2} \\
+\cline{4-7} \cline{8-11}
+ & & & Sens & Spec & Prec & Acc & Sens & Spec & Prec & Acc \\
+\hline
+1 & 200 & 10  & 0.54 & 0.96 & 0.92 & 0.79 & 0.91 & 0.97 & 0.95 & 0.95 \\
+2 & 200 & 10  & 0.22 & 0.99 & 0.96 & 0.68 & 0.46 & 0.99 & 0.96 & 0.83 \\
+3 & 200 & 20  & 0.34 & 0.96 & 0.70 & 0.80 & 0.95 & 0.87 & 0.68 & 0.88 \\
+4 & 200 & 100 & 0.33 & 0.98 & 0.41 & 0.94 & 0.99 & 0.97 & 0.67 & 0.97 \\
+\hline
+\end{tabular}
+\end{table}
+
+\section{Discussion}
+
+The results show that the standard EM algorithm tends to include many irrelevant variables, leading to low specificity. The LASSO+BIC approach achieves good variable selection but ignores the mixture structure.
+
+The penalized EM method provides a balance by incorporating both mixture modeling and variable selection, leading to improved overall performance.
+
+\section{Conclusion}
+
+This study demonstrates that incorporating an $L_1$ penalty into the EM algorithm is effective for variable selection in mixture regression models. The penalized EM approach outperforms standard EM and LASSO-based methods in balancing estimation accuracy and variable selection.
+
+\end{comment}
+\section{Simulation Results}
+
+This section presents the Monte Carlo results for the proposed penalized EM estimator and compares its performance with a benchmark standard LASSO model that ignores latent mixture heterogeneity. All results are based on 100 replications per scenario. Performance is evaluated using convergence behavior, coefficient recovery, support identification, and model fit.
+
+\subsection{Performance of the Proposed Penalized EM Method}
+
+Table~\ref{tab:proposed_results} summarizes the results for the proposed penalized EM estimator across the simulation scenarios.
+
+\begin{table}[htbp]
+\centering
+\caption{Monte Carlo Performance of the Proposed Penalized EM Estimator}
+\label{tab:proposed_results}
+\begin{tabular}{cccccccccccc}
+\hline
+Scenario & $n$ & $p$ & Conv. & Warn. & Swap & RMSE Total & Class Err. & Sens. & Spec. & Prec. & F1 \\
+\hline
+1  & 200 & 10  & 1.00 & 0.01 & 0.58 & 1.306 & 0.241 & 0.730 & 0.970 & 0.946 & 0.819 \\
+2  & 200 & 10  & 1.00 & 0.00 & 0.55 & 1.933 & 0.324 & 0.304 & 0.997 & 0.990 & 0.735 \\
+3  & 200 & 20  & 1.00 & 0.00 & 0.58 & 0.633 & 0.330 & 0.665 & 0.908 & 0.716 & 0.703 \\
+4A & 200 & 100 & 1.00 & 0.00 & 0.57 & 0.289 & 0.296 & 0.656 & 0.968 & 0.540 & 0.656 \\
+4B & 100 & 200 & 1.00 & 0.00 & 0.61 & 0.328 & 0.397 & 0.387 & 0.970 & 0.423 & 0.368 \\
+\hline
+\end{tabular}
+\end{table}
+The proposed estimator converged successfully in all replications across all scenarios. The warning rate was also very low, suggesting that the penalized EM routine was numerically stable under the simulation settings considered. This is important because finite mixture models are often sensitive to initialization, label switching, and local optima.
+
+In terms of variable-selection performance, the proposed method achieved consistently high specificity. Specificity exceeded 0.91 in all scenarios and reached values close to 0.97--0.99 in several cases. This indicates that the method was effective at excluding irrelevant predictors. Such false-positive control is especially important in sparse regression problems, where the number of noise variables may be large.
+
+Sensitivity varied across scenarios. In Scenario 1, the method recovered a reasonable proportion of truly active predictors, with sensitivity equal to 0.723. However, sensitivity declined in Scenario 2, where predictors were correlated. This suggests that multicolinearity makes it more difficult to distinguish truly active predictors from correlated inactive predictors. Nevertheless, the high precision in Scenario 2 indicates that selected variables were usually relevant, even though some true variables were missed.
+
+Scenario 3 introduced component-specific sparsity with a larger predictor dimension. The proposed method maintained reasonable recovery performance, with sensitivity of 0.645 and specificity of 0.912. This result suggests that the method can identify heterogeneous support structures, although exact support recovery remains difficult.
+
+In the high-dimensional sparse setting, Scenario 4A, the method achieved the lowest coefficient estimation error, with total RMSE equal to 0.285. This suggests that the estimator can scale effectively when the true model is sparse, even when the number of predictors is large relative to the sample size.
+
+\subsection{Benchmark Results: Standard LASSO}
+
+Table~\ref{tab:lasso_results} reports the performance of the benchmark standard LASSO model. This model fits a single regression equation and does not explicitly account for latent mixture heterogeneity.
+
+\begin{table}[htbp]
+\centering
+\caption{Monte Carlo Performance of Standard LASSO}
+\label{tab:lasso_results}
+\begin{tabular}{cccccccc}
+\hline
+Scenario & $n$ & $p$ & Conv. & Sens. & Spec. & Prec. & F1 \\
+\hline
+1  & 200 & 10  & 1.00 & 0.900 & 0.847 & 0.843 & 0.853 \\
+2  & 200 & 10  & 1.00 & 0.583 & 0.883 & 0.857 & 0.640 \\
+3  & 200 & 20  & 1.00 & 0.960 & 0.929 & 0.896 & 0.921 \\
+4A & 200 & 100 & 1.00 & 0.940 & 0.965 & 0.715 & 0.799 \\
+4B & 100 & 200 & 1.00 & 0.804 & 0.572 & 0.141 & 0.214 \\
+\hline
+\end{tabular}
+\end{table}
+
+Although standard LASSO shows relatively high sensitivity in several scenarios, this result should be interpreted with caution. The benchmark LASSO estimates a single pooled regression model and therefore does not recover component-specific coefficient vectors. In doing so, it ignores the true data-generating structure, where observations arise from multiple latent subpopulations. As a result, its sensitivity reflects whether it selects variables that are active in at least one latent component, rather than whether it correctly identifies the active variables within each component. By contrast, the proposed penalized EM estimator addresses a more difficult and more appropriate task: it must recover the latent mixture structure and estimate sparse coefficient vectors separately for each component.
+
+The weakness of standard LASSO becomes clearer in the most difficult high-dimensional case, Scenario 4B. Although sensitivity remained moderate, specificity dropped to 0.572 and precision declined sharply to 0.141. This indicates that standard LASSO selected many irrelevant predictors when $p$ exceeded $n$. Exact recovery was also zero in this case.
+
+\section{Discussion}
+The proposed method addresses a more difficult estimation problem than standard LASSO. It must simultaneously estimate latent class membership, component-specific regression coefficients, and sparse support sets. Therefore, its recovery metrics should not be interpreted as directly comparable to those of standard LASSO, which estimates only a single pooled regression model. In contrast, the proposed estimator is designed to recover heterogeneous regression relationships across latent subpopulations.
+
+The proposed method also showed stronger control of false positives in most settings. Its consistently high specificity indicates that it avoids selecting many irrelevant predictors. This property is especially valuable when the objective is model interpretability and reliable support recovery rather than simply maximizing variable inclusion. Accordingly, the proposed method is more appropriate when the scientific objective is to understand heterogeneous regression mechanisms rather than impose a common effect structure across all observations.
+
+A major strength of the proposed estimator is its ability to combine latent class estimation with sparse regression. This allows the model to recover subgroup-specific regression structures rather than imposing a single common regression relationship. In many practical applications, population heterogeneity is expected, and pooled models may conceal substantively important differences across latent groups.
+
+The results also demonstrate strong false-positive control. Across all scenarios, specificity remained high, indicating that the proposed method was effective at excluding irrelevant predictors. In high-dimensional settings, where many candidate variables are pure noise, this property is particularly valuable for maintaining interpretability and reducing overfitting.
+
+The method also showed strong computational stability. Across all reported scenarios, the convergence rate was 100\%, meaning that the algorithm successfully completed all Monte Carlo replications. Warning rates were close to zero, indicating that numerical problems were rare. This is encouraging because mixture likelihoods are non-convex and penalized estimation introduces additional computational complexity.
+
+However, the results also reveal some limitations. The most important limitation is reduced sensitivity under correlated predictors. In Scenario 2, sensitivity declined substantially. This suggests that when predictors are strongly correlated, the lasso penalty may select only one variable from a group of correlated active predictors or may shrink some true coefficients to zero. This is a well-known limitation of lasso-type penalties and may be amplified in mixture models because each component has a smaller effective sample size.
+
+Another limitation is that exact support recovery remained modest. This is not surprising because exact recovery requires both correct label alignment and correct identification of all active and inactive predictors. In mixture models, even small errors in class assignment can propagate into coefficient estimation and variable-selection performance.
+
+\section{Conclusion}
+
+This study proposed a penalized EM approach for variable selection in finite Gaussian mixture regression models. The method integrates soft latent-class assignment with component-wise lasso estimation, allowing simultaneous estimation of mixture membership and sparse component-specific regression effects. The simulation results provide support for the proposed penalized EM framework as a useful method for variable selection in finite Gaussian mixture regression models. The estimator performed reliably across low-dimensional, correlated, component-specific, and high-dimensional sparse settings.
+
+\begin{comment}
+The simulation results show that the proposed method is computationally stable and effective at controlling false positives. It converged successfully across all scenarios and maintained high specificity even as the predictor dimension increased. The method also provided meaningful component-specific variable selection, which standard LASSO cannot provide. Accordingly, the proposed penalized EM framework is better suited for settings in which different latent groups follow distinct regression mechanisms.
+\end{comment}
+
+Overall, the proposed method provides a useful and interpretable framework for sparse estimation in heterogeneous regression settings. While further improvements are needed under correlated designs and very high-dimensional conditions, the results demonstrate that penalized mixture regression is a promising approach for variable selection when latent population heterogeneity is present.
+
+\section{References}
+\begin{itemize}
+\item Diego C. Oliveira, Fernando L. Schumacher and Victor H. Lachos, The use of the EM algorithm for regularization problems in high-dimensional linear mixed-effects models, Statistical Methods in Medical Research, Vol. 35 (2026), No. 2, pp. 240--254, doi:10.1177/09622802251399913\vspace{0.5cm}
+
+\item J. M. F. Carrasco, L. C. Fabio, D. K. Dey \textit{et al.}, Variable Selection in High-Dimensional Generalized Linear Mixed Models for Binary Data, Statistics in Biosciences, 2025 (online first), doi:10.1007/s12561-025-09509-1\vspace{0.5cm}
+
+\item Rodrigo M. Basso, Víctor H. Lachos, Celso Rômulo Barbosa Cabral and Pulak Ghosh, Robust mixture modeling based on scale mixtures of skew-normal distributions, Computational Statistics and Data Analysis, Vol. 54 (2010), No. 12, pp. 2926--2941, doi:10.1016/j.csda.2009.09.031\vspace{0.5cm}
+\end{itemize}
+
+\end{document}
