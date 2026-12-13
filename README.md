@@ -1,6 +1,6 @@
 # Variable Selection via Penalized EM
 
-Statistical Inference II course project at the University of Connecticut.
+Statistical Inference II course project at the University of Connecticut, Spring 2026.
 
 Abhishek Thakur collaborated with Banani Bera.
 
